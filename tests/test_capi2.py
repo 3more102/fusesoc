@@ -880,3 +880,67 @@ def test_inheritance():
 
     capi2_data = parser.read(core_file)
     assert expected == capi2_data
+
+
+@pytest.mark.parametrize(
+    "filesets",
+    [
+        "filesets: {rtl: {files: [first.v]}}\n"
+        "filesets: {rtl: {files: [second.v]}}\n",
+        "filesets:\n"
+        "  rtl: {files: [first.v]}\n"
+        "  rtl: {files: [second.v]}\n",
+        "filesets: {rtl: {files: [first.v], files: [second.v]}}\n",
+    ],
+)
+def test_coreparser_rejects_duplicate_mapping_keys(tmp_path, filesets):
+    """Do not silently discard HDL sources when a YAML key repeats (#289)."""
+    from fusesoc.capi2.coreparser import Core2Parser
+
+    core_file = tmp_path / "duplicate.core"
+    core_file.write_text("CAPI=2:\nname: ::duplicate:0\n" + filesets)
+
+    with pytest.raises(SyntaxError, match="duplicate key"):
+        Core2Parser().read(core_file)
+
+
+def test_coreparser_duplicate_check_preserves_inheritance(tmp_path):
+    """A key in an inherited mapping and an explicit override are legal."""
+    from fusesoc.capi2.coreparser import Core2Parser
+
+    core_file = tmp_path / "valid.core"
+    core_file.write_text(
+        """CAPI=2:
+name: ::valid:0
+filesets:
+  rtl: {files: [source.v]}
+  tb: {files: [testbench.v]}
+targets:
+  default: &base
+    filesets: [rtl]
+    toplevel: top
+  sim:
+    <<: *base
+    filesets: [tb]
+"""
+    )
+    parsed = Core2Parser().read(core_file)
+    assert parsed["targets"]["default"]["filesets"] == ["rtl"]
+    assert parsed["targets"]["sim"]["filesets"] == ["tb"]
+    assert parsed["targets"]["sim"]["toplevel"] == "top"
+
+
+
+def test_yaml_duplicate_check_keeps_native_merge_and_value_keys():
+    import yaml
+
+    from fusesoc.utils import YamlLoader
+
+    data = yaml.load(
+        """base: &base {a: 1}
+derived: {<<: *base, a: 2}
+=: value
+""",
+        Loader=YamlLoader,
+    )
+    assert data == {"base": {"a": 1}, "derived": {"a": 2}, "=": "value"}

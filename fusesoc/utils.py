@@ -14,14 +14,59 @@ import yaml.scanner
 
 try:
     from yaml import CSafeDumper as YamlDumper
-    from yaml import CSafeLoader as YamlLoader
+    from yaml import CSafeLoader as _BaseYamlLoader
 except ImportError:
     from yaml import SafeDumper as YamlDumper  # type: ignore[assignment]
-    from yaml import SafeLoader as YamlLoader  # type: ignore[assignment]
+    from yaml import SafeLoader as _BaseYamlLoader  # type: ignore[assignment]
 
 from fusesoc.capi2.inheritance import Inheritance
 
 logger = logging.getLogger(__name__)
+
+
+class _DuplicateYamlKeyError(yaml.constructor.ConstructorError):
+    pass
+
+
+class YamlLoader(_BaseYamlLoader):
+    def __init__(self, stream):
+        super().__init__(stream)
+        self._checked_mapping_nodes = set()
+
+    def flatten_mapping(self, node):
+        # Inspect the original mapping before PyYAML flattens merge keys.
+        # Checking the flattened mapping would reject legitimate overrides.
+        if node not in self._checked_mapping_nodes:
+            self._checked_mapping_nodes.add(node)
+            seen = set()
+            for key_node, _ in node.value:
+                if key_node.tag == "tag:yaml.org,2002:merge":
+                    # Native YAML merge keys are normally rewritten by
+                    # FuseSoC. Use a unique marker if a YAML merge remains.
+                    key = _YamlMergeKey
+                elif key_node.tag == "tag:yaml.org,2002:value":
+                    # PyYAML treats the special "=" key as a plain string
+                    # when flattening a mapping.
+                    key = key_node.value
+                else:
+                    key = self.construct_object(key_node)
+                try:
+                    duplicate = key in seen
+                except TypeError:
+                    # Leave invalid, unhashable keys to the normal loader.
+                    continue
+                if duplicate:
+                    raise _DuplicateYamlKeyError(
+                        "while constructing a mapping",
+                        node.start_mark,
+                        f"duplicate key {key_node.value!r}",
+                        key_node.start_mark,
+                    )
+                seen.add(key)
+        super().flatten_mapping(node)
+
+
+_YamlMergeKey = object()
 
 
 class Launcher:
@@ -173,7 +218,11 @@ def yaml_read(data, resolve_env_vars=False):
         else:
             capi_data = yaml.load(data, Loader=YamlLoader)
         return Inheritance.elaborate_inheritance(capi_data)
-    except (yaml.parser.ParserError, yaml.scanner.ScannerError) as e:
+    except (
+        yaml.parser.ParserError,
+        yaml.scanner.ScannerError,
+        _DuplicateYamlKeyError,
+    ) as e:
         raise SyntaxError(str(e))
 
 
