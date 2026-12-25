@@ -2,6 +2,10 @@
 # Licensed under the 2-Clause BSD License, see LICENSE for details.
 # SPDX-License-Identifier: BSD-2-Clause
 
+from pathlib import Path
+
+import pytest
+
 
 def test_apply_filters(caplog):
     import pytest
@@ -477,3 +481,63 @@ def test_editing_generator_script_invalidates_cache_hash(tmp_path):
     # touched"-style ctime/mtime heuristics).
     script.write_text("# generator v1\nprint('hello v1')\n")
     assert current_hash() == h_v1
+
+
+@pytest.mark.parametrize("cross_drive", [False, True])
+def test_edam_paths_when_relative_paths_are_unavailable(
+    tmp_path, monkeypatch, cross_drive
+):
+    """EDAM remains usable with a core on another Windows drive (#613)."""
+    import ntpath
+    import os
+
+    from fusesoc.config import Config
+    from fusesoc.coremanager import CoreManager
+    from fusesoc.edalizer import Edalizer
+    from fusesoc.librarymanager import Library
+    from fusesoc.vlnv import Vlnv
+
+    library = tmp_path / "library"
+    library.mkdir()
+    core_file = library / "test.core"
+    core_file.write_text(
+        """CAPI=2:
+name: ::test:0
+filesets:
+  rtl:
+    files: [top.v]
+    file_type: verilogSource
+targets:
+  default:
+    filesets: [rtl]
+    toplevel: top
+"""
+    )
+    (library / "top.v").write_text("module top; endmodule\n")
+    work = tmp_path / "work"
+    work.mkdir()
+    cm = CoreManager(Config())
+    cm.add_library(Library("test", library), [])
+
+    relpath = os.path.relpath
+    if cross_drive:
+        def simulated_relpath(path, start=None):
+            if start is not None and Path(path) in (library, core_file) and Path(start) == work:
+                # Exercise Python's real cross-drive failure, on any host.
+                return ntpath.relpath(r"C:\library", r"D:\work")
+            return relpath(path, start)
+
+        monkeypatch.setattr(os.path, "relpath", simulated_relpath)
+
+    edam = Edalizer(
+        toplevel=Vlnv("::test:0"),
+        flags={},
+        work_root=work,
+        core_manager=cm,
+    ).run()
+    expected_file = (
+        str(library / "top.v") if cross_drive else relpath(library / "top.v", work)
+    )
+    expected_core = str(core_file) if cross_drive else relpath(core_file, work)
+    assert edam["files"][0]["name"] == expected_file
+    assert edam["cores"]["::test:0"]["core_file"] == expected_core

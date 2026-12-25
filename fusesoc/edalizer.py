@@ -21,6 +21,17 @@ from fusesoc.vlnv import Vlnv
 logger = logging.getLogger(__name__)
 
 
+def _relative_or_absolute(path, start):
+    """Make paths relative to the work directory when possible.
+
+    Windows cannot represent a relative path across drive letters.
+    """
+    try:
+        return os.path.relpath(path, start)
+    except ValueError:
+        return os.path.abspath(path)
+
+
 class FileAction(argparse.Action):
     def __call__(self, parser, namespace, values, option_string=None):
         path = os.path.expandvars(values[0])
@@ -228,12 +239,12 @@ class Edalizer:
             else:
                 files_root = core.files_root
 
-            rel_root = os.path.relpath(files_root, self.work_root)
+            rel_root = _relative_or_absolute(files_root, self.work_root)
 
             # Extract core description file
             snippet["cores"] = {
                 str(core.name): {
-                    "core_file": os.path.relpath(core.core_file, self.work_root),
+                    "core_file": _relative_or_absolute(core.core_file, self.work_root),
                     "dependencies": core.direct_deps,
                     "license": core.get_license(),
                 }
