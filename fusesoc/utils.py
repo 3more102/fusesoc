@@ -63,7 +63,8 @@ def cygpath(win_path):
 
 
 def unique_dirs(file_list):
-    return list({os.path.dirname(f) for f in file_list})
+    # Keep the include-directory priority established by the source file order.
+    return list(dict.fromkeys(os.path.dirname(f) for f in file_list))
 
 
 # With help from:
