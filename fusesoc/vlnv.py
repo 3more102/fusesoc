@@ -107,7 +107,7 @@ class Vlnv:
 
         for field in ("vendor", "library", "name", "version"):
             value = getattr(self, field)
-            if not _VLNV_PART_RE.match(value):
+            if not _VLNV_PART_RE.fullmatch(value):
                 raise SyntaxError(
                     "Illegal character in core name '{}': {} '{}' may only "
                     "contain alphanumerics, '.', '-', and '_'".format(s, field, value)

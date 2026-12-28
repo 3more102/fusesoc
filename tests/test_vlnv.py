@@ -93,6 +93,15 @@ def test_name_revision_legacy():
         "::a b:0",
         "::na\tme",
         "foo*:lib:name:0",
+        "vendor\n:lib:name:1",
+        "vendor:lib\n:name:1",
+        "vendor:lib:name\n:1",
+        "vendor:lib:name:1\n",
+        "name\n",
+        "name-1.0\n",
+        "vendor:lib:name\n",
+        "name\n-1",
+        "vendor:lib:name:1\n-r1",
     ],
 )
 def test_vlnv_rejects_illegal_chars(bad_name):
