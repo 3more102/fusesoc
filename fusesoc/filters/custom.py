@@ -19,13 +19,19 @@ class Custom:
         fout = "custom_filter_output.yml"
         cmd = os.environ.get("FUSESOC_CUSTOM_FILTER")
         if not cmd:
-            logger.error("Environment variable FUSESOC_CUSTOM_FILTER was not set")
-            return
+            raise RuntimeError("Environment variable FUSESOC_CUSTOM_FILTER was not set")
         with open(os.path.join(work_root, fin), "w") as f:
             dump(edam, f, Dumper=Dumper)
 
-        subprocess.run([cmd, fin, fout], cwd=work_root)
-        with open(os.path.join(work_root, fout)) as f:
+        # A previous build may have left an output file behind. A successful
+        # custom filter must create its own result rather than reuse that file.
+        output_path = os.path.join(work_root, fout)
+        try:
+            os.unlink(output_path)
+        except FileNotFoundError:
+            pass
+        subprocess.run([cmd, fin, fout], cwd=work_root, check=True)
+        with open(output_path) as f:
             edam = load(f, Loader=Loader)
 
         return edam
