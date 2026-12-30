@@ -127,18 +127,35 @@ class LockFile:
         """Update the lock file information"""
         if self.mode != LockFileMode.STORE:
             return False
+        # A lockfile accepts one version for each vendor:library:name.
+        # Check the complete new selection before changing any existing pins.
+        selected = {}
+        for core in cores:
+            name = core.name
+            vln = name.vln_str()
+            if vln in selected and str(selected[vln]) != str(name):
+                raise SyntaxError(f"Core {vln} has multiple versions in lockfile update")
+            selected[vln] = name
+
         changed = False
         current = self._cores()
-        for core in cores:
-            item = {"name": core.name}
-            if core.name in current:
-                if item.items() <= current[core.name].items():
+        existing = {name.vln_str(): name for name in current}
+        for vln, name in selected.items():
+            previous = existing.get(vln)
+            if previous is not None and str(previous) != str(name):
+                # The solver selected a new version; retaining the old pin
+                # would write a lockfile that load_lockfile() rejects.
+                del current[previous]
+                changed = True
+            item = {"name": name}
+            if name in current:
+                if item.items() <= current[name].items():
                     continue
                 else:
-                    self._data["cores"][core.name].update(item)
+                    current[name].update(item)
                     changed = True
             else:
-                self._data["cores"][core.name] = item
+                current[name] = item
                 changed = True
         return changed
 
